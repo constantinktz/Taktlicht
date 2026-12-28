@@ -1,0 +1,16 @@
+.build*/
+build/
+.swiftpm/
+xcuserdata/
+.DS_Store
+.claude/settings.local.json
+
+# Audiodateien und Referenzdaten für die Takt-Auswertung
+*.wav
+*.mp3
+*.m4a
+*.aif
+*.aiff
+*.flac
+*.ref.json
+__pycache__/
