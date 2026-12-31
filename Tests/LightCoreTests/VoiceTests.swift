@@ -6,7 +6,7 @@ import XCTest
 final class VoiceTests: XCTestCase {
     /// Lässt den Mac einen Satz in eine Datei sprechen (es ist nichts zu hören).
     private func speech(_ text: String) throws -> [Float] {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("huemusik-\(UUID().uuidString).wav")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("taktlicht-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/say")

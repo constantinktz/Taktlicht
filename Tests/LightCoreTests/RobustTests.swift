@@ -6,7 +6,7 @@ import LightModel
 final class RobustTests: XCTestCase {
     private var folder: URL!
     override func setUpWithError() throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("huemusik-test-\(UUID().uuidString)")
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("taktlicht-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
@@ -120,8 +120,8 @@ final class RobustTests: XCTestCase {
     // MARK: Kommandozeile
 
     private func run(_ args: [String]) throws -> (code: Int32, out: String, err: String) {
-        let tool = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("huemusik")
-        guard FileManager.default.isExecutableFile(atPath: tool.path) else { throw XCTSkip("huemusik ist nicht gebaut") }
+        let tool = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("taktlicht")
+        guard FileManager.default.isExecutableFile(atPath: tool.path) else { throw XCTSkip("taktlicht ist nicht gebaut") }
         let p = Process(), out = Pipe(), err = Pipe()
         p.executableURL = tool; p.arguments = args; p.standardOutput = out; p.standardError = err
         try p.run()
@@ -152,7 +152,7 @@ final class RobustTests: XCTestCase {
             for flags in [[], ["--json"]] {
                 let r = try run([path] + flags)
                 XCTAssertEqual(r.code, 1, path)
-                XCTAssertTrue(r.err.hasPrefix("huemusik: "), r.err)
+                XCTAssertTrue(r.err.hasPrefix("taktlicht: "), r.err)
                 XCTAssertFalse(r.err.contains("Fatal error"), r.err)
                 XCTAssertEqual(r.out, "")
             }

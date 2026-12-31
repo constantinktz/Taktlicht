@@ -1,4 +1,5 @@
 import AppKit
+import HueLink
 import SwiftUI
 
 @main enum Main {
@@ -6,18 +7,19 @@ import SwiftUI
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             MainActor.assumeIsolated { Snapshot.run(path: CommandLine.arguments[i + 1]) }
         } else {
-            HueMusikApp.main()
+            FormerApp.moveIn() // bevor irgendetwas Einstellungen liest
+            TaktlichtApp.main()
         }
     }
 }
 
-struct HueMusikApp: App {
+struct TaktlichtApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var desk = Desk()
     @NSApplicationDelegateAdaptor private var quit: QuitDelegate
 
     var body: some Scene {
-        Window("HueMusik", id: "main") {
+        Window("Taktlicht", id: "main") {
             MainView()
                 .environmentObject(model)
                 .environmentObject(desk)
@@ -33,7 +35,7 @@ struct HueMusikApp: App {
             MenuBarContent().environmentObject(model)
         } label: {
             Image(systemName: model.phase == .running ? "lightbulb.2.fill" : "lightbulb.2")
-                .accessibilityLabel("HueMusik")
+                .accessibilityLabel("Taktlicht")
                 .onAppear { quit.model = model } // auch wenn das Fenster nie aufging
         }
     }
@@ -97,7 +99,7 @@ struct MenuBarContent: View {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
         }
-        Button("HueMusik beenden") { NSApp.terminate(nil) }
+        Button("Taktlicht beenden") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

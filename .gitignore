@@ -14,3 +14,6 @@ xcuserdata/
 *.flac
 *.ref.json
 __pycache__/
+
+# Lokal gebaute Releases, die Dateien gehören nicht in die Git-Historie
+releases/

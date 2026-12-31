@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vergleicht die Engine mit der Referenz: vergleich.py <huemusik> <ordner mit wav und ref.json>"""
+"""Vergleicht die Engine mit der Referenz: vergleich.py <taktlicht> <ordner mit wav und ref.json>"""
 import json, subprocess, sys, pathlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -29,7 +29,7 @@ def run(f):
     ref = json.loads(f.with_suffix(".ref.json").read_text())
     if len(ref["beats"]) < 2: return None
     p = subprocess.run([sys.argv[1], str(f), "--json"], capture_output=True, text=True)
-    if p.returncode: sys.exit(f"{f.name}: {p.stderr.strip() or f'huemusik endet mit {p.returncode}'}")
+    if p.returncode: sys.exit(f"{f.name}: {p.stderr.strip() or f'taktlicht endet mit {p.returncode}'}")
     e = json.loads(p.stdout)
     b = ref["beats"]; gaps = sorted(y - x for x, y in zip(b, b[1:]))
     best = max(((f1(e["beats"], v, 8), k) for k, v in variants(b).items()))

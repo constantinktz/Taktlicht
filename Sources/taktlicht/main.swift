@@ -2,11 +2,11 @@ import AVFoundation
 import LightCore
 import LightModel
 
-// huemusik <datei> [--json]: spielt eine Audiodatei durch die Engine und zeigt, was sie versteht.
-func complain(_ text: String) { FileHandle.standardError.write(Data("huemusik: \(text)\n".utf8)) }
+// taktlicht <datei> [--json]: spielt eine Audiodatei durch die Engine und zeigt, was sie versteht.
+func complain(_ text: String) { FileHandle.standardError.write(Data("taktlicht: \(text)\n".utf8)) }
 func fail(_ text: String) -> Never { complain(text); exit(1) }
 
-let args = CommandLine.arguments.dropFirst(), usage = "Aufruf: huemusik <audiodatei> [--json]"
+let args = CommandLine.arguments.dropFirst(), usage = "Aufruf: taktlicht <audiodatei> [--json]"
 if args.contains("--help") || args.contains("-h") { print(usage); exit(0) }
 let paths = args.filter { $0 != "--json" }
 if let odd = paths.first(where: { $0.hasPrefix("--") }) { complain("Unbekannte Option \(odd). \(usage)"); exit(2) }

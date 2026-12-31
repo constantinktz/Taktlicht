@@ -12,7 +12,7 @@ public enum SystemAudioError: LocalizedError {
             return "Kein Ausgabegerät gefunden. Bitte Lautsprecher oder Kopfhörer auswählen."
         case let .step(what, status):
             return "\(what) (Fehler \(status)). Prüfe unter Systemeinstellungen > Datenschutz & Sicherheit > "
-                + "Bildschirm- & Systemaudioaufnahme, ob HueMusik den Systemton hören darf."
+                + "Bildschirm- & Systemaudioaufnahme, ob Taktlicht den Systemton hören darf."
         }
     }
 }
@@ -31,8 +31,8 @@ public final class SystemAudioTap {
     private let lock = NSLock()
 
     /// Auf- und Abbau laufen nur hier, nie parallel
-    private let control = DispatchQueue(label: "de.kautz.huemusik.tap.control")
-    private let audio = DispatchQueue(label: "de.kautz.huemusik.tap.audio", qos: .userInteractive)
+    private let control = DispatchQueue(label: "de.kautz.taktlicht.tap.control")
+    private let audio = DispatchQueue(label: "de.kautz.taktlicht.tap.audio", qos: .userInteractive)
 
     private var running = false
     private var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -79,14 +79,14 @@ public final class SystemAudioTap {
         // Auch uns selbst: Der Kick im Sync-Test geht so denselben Weg wie Musik. Sonst macht die App keinen Ton.
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         description.uuid = UUID()
-        description.name = "HueMusik"
+        description.name = "Taktlicht"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         try Self.check(AudioHardwareCreateProcessTap(description, &tapID), "Der Systemton lässt sich nicht abhören")
 
         let settings: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "HueMusik",
-            kAudioAggregateDeviceUIDKey: "de.kautz.huemusik.\(UUID().uuidString)",
+            kAudioAggregateDeviceNameKey: "Taktlicht",
+            kAudioAggregateDeviceUIDKey: "de.kautz.taktlicht.\(UUID().uuidString)",
             kAudioAggregateDeviceMainSubDeviceKey: uid,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,

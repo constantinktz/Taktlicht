@@ -86,7 +86,7 @@ public final class HueBridge {
             struct Failure: Decodable { var type: Int }
             var success: Key?, error: Failure?
         }
-        let body = Data(#"{"devicetype":"huemusik#mac","generateclientkey":true}"#.utf8)
+        let body = Data(#"{"devicetype":"taktlicht#mac","generateclientkey":true}"#.utf8)
         for left in stride(from: seconds, to: 0, by: -1) {
             try Task.checkCancellation()
             tick(left)
@@ -137,7 +137,7 @@ public final class HueBridge {
     private func get<T: Decodable>(_ type: String, as: T.Type) async throws -> [T] {
         let r = try await transport.request("GET", "/clip/v2/resource/\(type)",
                                             headers: ["hue-application-key": credentials.appKey], body: nil)
-        if r.status == 401 || r.status == 403 { throw HueError("Die Bridge kennt HueMusik nicht mehr. Bitte neu koppeln.") }
+        if r.status == 401 || r.status == 403 { throw HueError("Die Bridge kennt Taktlicht nicht mehr. Bitte neu koppeln.") }
         // Meldet die Bridge Fehler, kann etwas fehlen, zum Beispiel ein gesperrter Raum. Dann lieber gar nicht.
         guard r.status == 200, let list = try? JSONDecoder().decode(List<T>.self, from: r.body), list.errors?.isEmpty != false else {
             throw HueError("Die Bridge hat eine unerwartete Antwort geschickt (\(type), Code \(r.status)).")

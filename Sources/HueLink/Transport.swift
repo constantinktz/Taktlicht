@@ -80,7 +80,7 @@ final class PinnedTransport: NSObject, HueTransport, URLSessionTaskDelegate, @un
         } catch {
             // Ein abgelehntes Zertifikat kommt hier als Abbruch an. Alles andere ist ein gewöhnlicher Ausfall.
             if (error as? URLError)?.code == .cancelled, let why = lock.withLock({ refusal }) { throw HueError(why) }
-            throw HueError("Die Bridge ist nicht erreichbar. Prüfe, ob HueMusik unter Systemeinstellungen, Datenschutz, Lokales Netzwerk erlaubt ist.")
+            throw HueError("Die Bridge ist nicht erreichbar. Prüfe, ob Taktlicht unter Systemeinstellungen, Datenschutz, Lokales Netzwerk erlaubt ist.")
         }
     }
 

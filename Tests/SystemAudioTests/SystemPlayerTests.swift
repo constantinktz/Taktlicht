@@ -8,7 +8,7 @@ final class SystemPlayerTests: XCTestCase {
     private var folder: URL!
 
     override func setUpWithError() throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("huemusik-\(UUID().uuidString)")
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("taktlicht-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }

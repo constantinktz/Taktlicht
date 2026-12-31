@@ -1,9 +1,10 @@
 #!/bin/bash
-# Baut build/HueMusik.app und signiert sie.
+# Baut build/Taktlicht.app und signiert sie.
 #   --install   kopiert die App nach ~/Applications (öffnet sie nicht)
 # Umgebungsvariablen:
-#   HUEMUSIK_SCRATCH  anderer Bauordner (Standard .build)
-#   HUEMUSIK_SIGN     bestimmtes Signier-Zertifikat, "-" für ad hoc
+#   TAKTLICHT_SCRATCH  anderer Bauordner (Standard .build)
+#   TAKTLICHT_SIGN     bestimmtes Signier-Zertifikat, "-" für ad hoc
+#   TAKTLICHT_UNIVERSAL=1  für Apple-Chips und Intel zugleich (so baut scripts/release.sh)
 set -euo pipefail
 
 fail() { echo "Fehler: $*" >&2; exit 1; }
@@ -14,23 +15,23 @@ INSTALL=0
 for a in "$@"; do
   case "$a" in
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,6p' "$REPO/scripts/build-app.sh"; exit 0 ;;
+    -h|--help) sed -n '2,7p' "$REPO/scripts/build-app.sh"; exit 0 ;;
     *) echo "Unbekannte Option: $a" >&2; exit 2 ;;
   esac
 done
 
-SCRATCH="${HUEMUSIK_SCRATCH:-.build}"
-APP="$REPO/build/HueMusik.app"
+SCRATCH="${TAKTLICHT_SCRATCH:-.build}"
+APP="$REPO/build/Taktlicht.app"
 ICON="$REPO/build/AppIcon.icns"
-DEST="$HOME/Applications/HueMusik.app"
+DEST="$HOME/Applications/Taktlicht.app"
 VERSION="$(tr -d '[:space:]' < "$REPO/VERSION")"
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail "In VERSION steht keine gültige Nummer wie 1.2.3: '$VERSION'"
 xcode-select -p >/dev/null 2>&1 || fail "Swift fehlt. Bitte erst Xcode oder die Command Line Tools installieren: xcode-select --install"
 
 check_not_running() {
   # Fester Vergleich statt Muster, damit Sonderzeichen im Pfad nicht stören
-  if ps -axww -o comm= | grep -Fx "$DEST/Contents/MacOS/HueMusik" >/dev/null; then
-    fail "HueMusik läuft noch. Bitte beenden und noch einmal installieren."
+  if ps -axww -o comm= | grep -Fx "$DEST/Contents/MacOS/Taktlicht" >/dev/null; then
+    fail "Taktlicht läuft noch. Bitte beenden und noch einmal installieren."
   fi
 }
 [ "$INSTALL" = 0 ] || check_not_running
@@ -64,9 +65,21 @@ if [[ "$(xcode-select -p)" == */CommandLineTools* ]] && [ -z "${SDKROOT:-}" ]; t
   fi
 fi
 
-echo "Baue HueMusik …"
-swift build -c release --product HueMusikApp --scratch-path "$SCRATCH"
-BIN="$(swift build -c release --product HueMusikApp --scratch-path "$SCRATCH" --show-bin-path)/HueMusikApp"
+echo "Baue Taktlicht …"
+if [ "${TAKTLICHT_UNIVERSAL:-0}" = 1 ]; then
+  # Beide Architekturen gleichzeitig, jede mit halber Kernzahl und eigenem Bauordner
+  JOBS=$(( $(sysctl -n hw.ncpu) / 2 )); [ "$JOBS" -ge 1 ] || JOBS=1
+  arch_build() { swift build -c release --product TaktlichtApp --triple "$1-apple-macosx14.4" --scratch-path "$SCRATCH-$1" -j "$JOBS" "${@:2}"; }
+  arch_build arm64 & ARM=$!
+  arch_build x86_64 & INTEL=$!
+  OK=1; wait "$ARM" || OK=0; wait "$INTEL" || OK=0
+  [ "$OK" = 1 ] || fail "Der Bau ist gescheitert, siehe oben."
+  BIN="$STAGE/TaktlichtApp"
+  lipo -create "$(arch_build arm64 --show-bin-path)/TaktlichtApp" "$(arch_build x86_64 --show-bin-path)/TaktlichtApp" -output "$BIN"
+else
+  swift build -c release --product TaktlichtApp --scratch-path "$SCRATCH"
+  BIN="$(swift build -c release --product TaktlichtApp --scratch-path "$SCRATCH" --show-bin-path)/TaktlichtApp"
+fi
 
 if [ ! -f "$ICON" ] || [ "$REPO/scripts/make-icon.swift" -nt "$ICON" ]; then
   echo "Zeichne Icon …"
@@ -75,10 +88,11 @@ if [ ! -f "$ICON" ] || [ "$REPO/scripts/make-icon.swift" -nt "$ICON" ]; then
   mv -f "$STAGE/AppIcon.icns" "$ICON"
 fi
 
-NEW="$STAGE/HueMusik.app"
+NEW="$STAGE/Taktlicht.app"
 mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources"
-cp "$BIN" "$NEW/Contents/MacOS/HueMusik"
+cp "$BIN" "$NEW/Contents/MacOS/Taktlicht"
 cp "$ICON" "$NEW/Contents/Resources/AppIcon.icns"
+cp "$REPO/LICENSE" "$NEW/Contents/Resources/LICENSE"
 # Nur das eigene Repo zählt, nicht eines, in dem ein ZIP ohne .git zufällig liegt
 BUILD=""
 [ ! -e "$REPO/.git" ] || BUILD="$(git rev-list --count HEAD 2>/dev/null || true)"
@@ -88,10 +102,10 @@ cat > "$NEW/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>de.kautz.huemusik</string>
-  <key>CFBundleName</key><string>HueMusik</string>
-  <key>CFBundleDisplayName</key><string>HueMusik</string>
-  <key>CFBundleExecutable</key><string>HueMusik</string>
+  <key>CFBundleIdentifier</key><string>de.kautz.taktlicht</string>
+  <key>CFBundleName</key><string>Taktlicht</string>
+  <key>CFBundleDisplayName</key><string>Taktlicht</string>
+  <key>CFBundleExecutable</key><string>Taktlicht</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDevelopmentRegion</key><string>de</string>
@@ -99,11 +113,12 @@ cat > "$NEW/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Constantin Kautz, MIT-Lizenz</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAudioCaptureUsageDescription</key><string>HueMusik hört den Ton deines Macs mit, damit die Lampen zur Musik passen. Der Ton wird nicht aufgezeichnet und verlässt den Mac nicht.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>HueMusik spricht mit deiner Hue Bridge im Heimnetz.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Taktlicht hört den Ton deines Macs mit, damit die Lampen zur Musik passen. Der Ton wird nicht aufgezeichnet und verlässt den Mac nicht.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Taktlicht spricht mit deiner Hue Bridge im Heimnetz.</string>
   <key>NSBonjourServices</key><array><string>_hue._tcp</string></array>
-  <key>NSAppleEventsUsageDescription</key><string>HueMusik liest Titel und Cover aus deinem Musikprogramm, um die Farben anzupassen.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Taktlicht liest Titel und Cover aus deinem Musikprogramm, um die Farben anzupassen.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>
 </plist>
@@ -111,14 +126,14 @@ PLIST
 plutil -lint -s "$NEW/Contents/Info.plist"
 
 # Immer dasselbe Zertifikat nehmen, sonst fragt macOS nach jedem Neubau wieder nach den Freigaben.
-SIGN="${HUEMUSIK_SIGN:-$(security find-identity -v -p codesigning | grep 'Apple Development' | sort -k3 | awk 'NR==1{print $2}' || true)}"
+SIGN="${TAKTLICHT_SIGN:-$(security find-identity -v -p codesigning | grep 'Apple Development' | sort -k3 | awk 'NR==1{print $2}' || true)}"
 # Ohne Hardened Runtime: Die braucht nur, wer notarisiert. Sie würde für Apple Music eine eigene Berechtigung
 # (com.apple.security.automation.apple-events) verlangen, sonst blockiert macOS das Cover.
 sign() { perl -e 'alarm 90; exec @ARGV' codesign --force --timestamp=none -s "$1" "$NEW"; }
 xattr -cr "$NEW" # Finder- und iCloud-Anhängsel lässt codesign nicht zu
 if [ -n "$SIGN" ] && [ "$SIGN" != "-" ]; then
   # Nicht still ad hoc weitermachen: Das würde beim Installieren die Freigaben kosten
-  sign "$SIGN" || fail "Signieren mit '$SIGN' ging nicht. Schlüsselbund entsperren oder mit HUEMUSIK_SIGN=- ad hoc bauen."
+  sign "$SIGN" || fail "Signieren mit '$SIGN' ging nicht. Schlüsselbund entsperren oder mit TAKTLICHT_SIGN=- ad hoc bauen."
   echo "Signiert mit Entwickler-Zertifikat."
 else
   sign - || fail "Ad-hoc-Signieren ging nicht."
@@ -131,12 +146,12 @@ echo "Gebaut: $APP"
 
 if [ "$INSTALL" = 1 ]; then
   mkdir -p "$HOME/Applications"
-  NEXT="$HOME/Applications/.HueMusik.neu.$$"
+  NEXT="$HOME/Applications/.Taktlicht.neu.$$"
   ditto "$APP" "$NEXT"
   codesign --verify --strict "$NEXT"
   check_not_running
   if [ -e "$DEST" ]; then
-    OLD="$HOME/Applications/.HueMusik.alt.$$"
+    OLD="$HOME/Applications/.Taktlicht.alt.$$"
     mv "$DEST" "$OLD"
   fi
   mv "$NEXT" "$DEST" # scheitert das, holt cleanup die alte App zurück

@@ -43,7 +43,7 @@ final class SongMemory {
     private var chunks: [Chunk] = []                      // der letzte ist der laufende
     private let folder: URL?
     /// Schreiben und Löschen laufen hier, damit eine träge Platte nie das Licht anhält. Nicht privat, damit Tests sie bremsen können.
-    let disk = DispatchQueue(label: "huemusik.memory", qos: .utility)
+    let disk = DispatchQueue(label: "taktlicht.memory", qos: .utility)
     /// Was sich nicht schreiben ließ, kommt beim nächsten Mal wieder dran
     private final class Failures: @unchecked Sendable {
         private let lock = NSLock()

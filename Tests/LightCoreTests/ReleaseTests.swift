@@ -5,7 +5,7 @@ import LightModel
 /// Fehler, die erst im Alltag auffallen: Stille beim Start, stundenlanges Rauschen, alte Einstellungen, träge Platte.
 final class ReleaseTests: XCTestCase {
     private var folder: URL!
-    override func setUp() { folder = FileManager.default.temporaryDirectory.appendingPathComponent("huemusik-test-\(UUID().uuidString)") }
+    override func setUp() { folder = FileManager.default.temporaryDirectory.appendingPathComponent("taktlicht-test-\(UUID().uuidString)") }
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
     private func feed(_ m: SongMemory, _ audio: [Float]) {

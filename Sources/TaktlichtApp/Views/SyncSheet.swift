@@ -18,7 +18,7 @@ struct SyncSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Du hörst alle paar Sekunden einen Kick, und alle Lampen blitzen einmal dazu. Schieb das Licht, bis beides genau zusammenfällt.")
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Pausiere dafür deine Musik. Den Kick spielt HueMusik selbst.").fontWeight(.semibold)
+                Text("Pausiere dafür deine Musik. Den Kick spielt Taktlicht selbst.").fontWeight(.semibold)
                 if let why = problem {
                     Text(why).foregroundStyle(Tone.warn).fixedSize(horizontal: false, vertical: true)
                 }
@@ -65,7 +65,7 @@ struct SyncSheet: View {
     private var problem: String? {
         if case .failed(let why) = model.phase { return why }
         if model.syncFailed { return "Der Kick lässt sich nicht abspielen. Prüf das Ausgabegerät und öffne dieses Fenster noch mal." }
-        return model.phase == .off ? "HueMusik ist gestoppt. Schließ dieses Fenster und öffne es noch mal." : nil
+        return model.phase == .off ? "Taktlicht ist gestoppt. Schließ dieses Fenster und öffne es noch mal." : nil
     }
 
     private func nudge(_ title: String, _ note: String, _ ms: Double) -> some View {

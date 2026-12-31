@@ -5,7 +5,7 @@ import LightModel
 final class SongMemoryTests: XCTestCase {
     private var folder: URL!
 
-    override func setUp() { folder = FileManager.default.temporaryDirectory.appendingPathComponent("huemusik-test-\(UUID().uuidString)") }
+    override func setUp() { folder = FileManager.default.temporaryDirectory.appendingPathComponent("taktlicht-test-\(UUID().uuidString)") }
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
     /// Techno mit einer Melodie, die sich nicht wiederholt

@@ -31,7 +31,7 @@ final class NowPlayingTests: XCTestCase {
 
     /// Nur von Hand: echte Coversuche im Netz
     func testCoverAusDemNetz() async throws {
-        guard ProcessInfo.processInfo.environment["HUEMUSIK_LIVE"] != nil else { throw XCTSkip("nur von Hand") }
+        guard ProcessInfo.processInfo.environment["TAKTLICHT_LIVE"] != nil else { throw XCTSkip("nur von Hand") }
         for (t, a, al) in [("Heartbeat", "Childish Gambino", "Camp"), ("She Knows", "J. Cole", "Born Sinner (Deluxe Version)"), ("Justin Bieber - Sorry (PURPOSE : The Movement)", "JustinBieberVEVO", "")] {
             let art = await CoverSearch.cover(title: t, artist: a, album: al), colors = art.map(CoverColors.colors(from:)) ?? []
             print("netz", t, "Bild", art?.count ?? 0, "Farben", colors.map { String(format: "%02X%02X%02X", Int($0.r * 255), Int($0.g * 255), Int($0.b * 255)) })
@@ -39,9 +39,9 @@ final class NowPlayingTests: XCTestCase {
         }
     }
 
-    /// Nur von Hand: HUEMUSIK_LIVE=1 liest das gerade laufende Lied und holt das Cover aus dem Netz
+    /// Nur von Hand: TAKTLICHT_LIVE=1 liest das gerade laufende Lied und holt das Cover aus dem Netz
     func testLive() async throws {
-        guard ProcessInfo.processInfo.environment["HUEMUSIK_LIVE"] != nil else { throw XCTSkip("nur von Hand") }
+        guard ProcessInfo.processInfo.environment["TAKTLICHT_LIVE"] != nil else { throw XCTSkip("nur von Hand") }
         let done = expectation(description: "Cover"), n = NowPlaying(), t0 = Date()
         done.assertForOverFulfill = false
         await MainActor.run {

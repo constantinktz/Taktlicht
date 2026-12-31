@@ -3,7 +3,7 @@ import HueLink
 import LightModel
 import SwiftUI
 
-/// `HueMusikApp --snapshot bild.png [--view haupt|puls|techno|fehler|abgleich|lampen|sperre|knopf|auswahl|aus] [--size 980x660]`: rendert die Oberfläche mit festen Werten, ohne Ton und Bridge.
+/// `TaktlichtApp --snapshot bild.png [--view haupt|puls|techno|fehler|abgleich|lampen|sperre|knopf|auswahl|aus] [--size 980x660]`: rendert die Oberfläche mit festen Werten, ohne Ton und Bridge.
 @MainActor enum Snapshot {
     static func run(path: String) {
         let app = NSApplication.shared
@@ -12,7 +12,7 @@ import SwiftUI
         let args = CommandLine.arguments
         let kind = args.firstIndex(of: "--view").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "haupt"
         // Eigener, leerer Speicher: Die Vorschau darf echte Einstellungen weder lesen noch überschreiben
-        let suite = "de.kautz.huemusik.vorschau"
+        let suite = "de.kautz.taktlicht.vorschau"
         UserDefaults.standard.removePersistentDomain(forName: suite)
         let model = AppModel(store: UserDefaults(suiteName: suite)!, silent: true)
         fill(model, kind)

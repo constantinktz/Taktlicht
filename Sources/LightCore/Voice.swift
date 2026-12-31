@@ -343,7 +343,7 @@ private final class VoiceDetector: NSObject, SNResultsObserving {
     private static let weights: [String: Double] = [
         "singing": 1, "rapping": 1, "speech": 1, "choir_singing": 1, "yodeling": 1, "humming": 0.9, "shout": 0.8, "whispering": 0.7,
     ]
-    private let queue = DispatchQueue(label: "huemusik.voice", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "taktlicht.voice", qos: .userInitiated)
     private let lock = NSLock()
     private let format: AVAudioFormat?
     private var value = 0.0, glimpse = 0.0, broken = false

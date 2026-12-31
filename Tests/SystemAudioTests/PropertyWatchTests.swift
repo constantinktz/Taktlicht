@@ -6,7 +6,7 @@ final class PropertyWatchTests: XCTestCase {
     /// Ein leeres, privates Gerät ändert die Geräteliste dieses Prozesses. Es nimmt nichts auf und spielt nichts ab.
     private func changeDeviceList() throws {
         var id = AudioObjectID(kAudioObjectUnknown)
-        let settings: [String: Any] = [kAudioAggregateDeviceNameKey: "HueMusik Test", kAudioAggregateDeviceUIDKey: UUID().uuidString,
+        let settings: [String: Any] = [kAudioAggregateDeviceNameKey: "Taktlicht Test", kAudioAggregateDeviceUIDKey: UUID().uuidString,
                                        kAudioAggregateDeviceIsPrivateKey: true]
         guard AudioHardwareCreateAggregateDevice(settings as CFDictionary, &id) == noErr else { throw XCTSkip("kein Audiodienst") }
         usleep(300_000)

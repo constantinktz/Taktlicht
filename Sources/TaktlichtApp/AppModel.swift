@@ -75,7 +75,7 @@ private final class Metronome {
 private final class ShowRunner {
     /// Übliche Strecke Mac -> Bridge -> Zigbee -> Lampe
     static let lampDelay = 0.08
-    let queue = DispatchQueue(label: "de.kautz.huemusik.show", qos: .userInteractive)
+    let queue = DispatchQueue(label: "de.kautz.taktlicht.show", qos: .userInteractive)
     var onState: ((LiveState) -> Void)?
     private var engine: Engine?
     private var timer: DispatchSourceTimer?
@@ -97,7 +97,7 @@ private final class ShowRunner {
         }
     }
     static let memoryFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("HueMusik/Gedaechtnis", isDirectory: true)
+        .appendingPathComponent("Taktlicht/Gedaechtnis", isDirectory: true)
     func saveMemory() { queue.sync { engine?.saveMemory() } }
     func setStream(_ s: HueStream?) { queue.async { self.stream = s } }
     func setLatency(_ s: Double) { queue.async { self.outputLatency = s; self.clockOffset = nil } }

@@ -89,7 +89,7 @@ final class SystemPlayer {
         }
     }
 
-    /// Endet von selbst, wenn HueMusik weg ist: dann schlägt das Schreiben fehl.
+    /// Endet von selbst, wenn Taktlicht weg ist: dann schlägt das Schreiben fehl.
     private static let script = """
     ObjC.import('Foundation');
     $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;

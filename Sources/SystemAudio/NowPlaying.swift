@@ -9,7 +9,7 @@ public final class NowPlaying {
     public var onTrack: ((Track?) -> Void)?
 
     private static let musicID = "com.apple.Music"
-    private let work = DispatchQueue(label: "de.kautz.huemusik.nowplaying", qos: .utility)
+    private let work = DispatchQueue(label: "de.kautz.taktlicht.nowplaying", qos: .utility)
     private var active = false
     private struct Song: Equatable { var title: String, artist: String, album = "", music = true }
     private var current: Song?

@@ -11,7 +11,7 @@ enum CoverSearch {
         c.timeoutIntervalForResource = 20 // so lange darf alles zusammen dauern
         c.httpShouldSetCookies = false
         // Sonst schickt macOS die Sprachliste und die Systemversion mit
-        c.httpAdditionalHeaders = ["User-Agent": "HueMusik", "Accept-Language": "de"]
+        c.httpAdditionalHeaders = ["User-Agent": "Taktlicht", "Accept-Language": "de"]
         return URLSession(configuration: c)
     }()
 
