@@ -18,7 +18,10 @@ public struct LockedNames: Equatable, Sendable {
     /// Eingabe mit Kommas, auch „und“, „oder“ und Schrägstrich trennen. nil, wenn kein brauchbarer Name dabei ist: „niemand“ muss man ausdrücklich bestätigen.
     public init?(text: String) {
         let commas = text.replacingOccurrences(of: #"\s(und|oder)\s"#, with: ",", options: [.regularExpression, .caseInsensitive])
-        self.init(list: commas.components(separatedBy: CharacterSet(charactersIn: ",;/&+").union(.newlines)))
+        // „Mira,und Rosalinde“: Ein Bindewort am Rand gehört nicht zum Namen, sonst träfe er nie.
+        self.init(list: commas.components(separatedBy: CharacterSet(charactersIn: ",;/&+").union(.newlines)).map {
+            $0.replacingOccurrences(of: #"^\s*(und|oder)\s+(?=\S)|(?<=\S)\s+(und|oder)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        })
     }
 
     public init?(list: [String]) {
@@ -36,12 +39,13 @@ public struct LockedNames: Equatable, Sendable {
     public var text: String { (names ?? []).joined(separator: ", ") }
 
     /// Groß und klein, Akzente und Breite sind egal. Ab 6 Zeichen zählt ein Treffer irgendwo im Text,
-    /// kürzere Namen nur am Wortanfang, sonst träfen sie zu viel. „ZimmerMira“ zählt dabei als zwei Wörter.
+    /// kürzere Namen nur am Wortanfang, sonst träfen sie zu viel. „ZimmerMira“ und „TVMira“ zählen dabei als zwei Wörter.
     public func matches(_ text: String?) -> Bool {
         guard isAnswered else { return true }
         guard let text else { return false }
         let split = text.replacingOccurrences(of: #"(\p{Ll}\p{M}*)(\p{Lu})"#, with: "$1 $2", options: .regularExpression)
-        return hits(Self.plain(text)) || hits(Self.plain(split))
+        let caps = split.replacingOccurrences(of: #"(\p{Lu}\p{M}*)(\p{Lu}\p{M}*\p{Ll})"#, with: "$1 $2", options: .regularExpression)
+        return hits(Self.plain(text)) || hits(Self.plain(split)) || hits(Self.plain(caps))
     }
 
     private func hits(_ plain: String) -> Bool {

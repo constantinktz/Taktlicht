@@ -54,7 +54,11 @@ final class SystemPlayer {
         process = nil
         if DispatchTime.now() > started + stable { failures = 0 }
         failures += 1
-        guard failures < 4 else { return }
+        guard failures < 4 else {
+            // Aufgegeben: Sonst bliebe das letzte Lied mit seinen Farben für immer stehen
+            if last != nil { last = nil; onChange?(Song()) }
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + retry) { [weak self] in self?.launch() }
     }
 

@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import XCTest
 @testable import SystemAudio
 
@@ -31,6 +32,15 @@ final class SystemPlayerTests: XCTestCase {
         let p = player("exit 1"); p.start()
         XCTAssertTrue(wait { pids.count == 4 })
         XCTAssertFalse(wait(0.6) { pids.count > 4 })
+        p.stop()
+    }
+
+    func testNachDemAufgebenBleibtKeinLiedStehen() {
+        let p = player(#"echo '{"app":"x","playing":true,"title":"T","artist":"A","album":""}'; sleep 0.2; exit 1"#)
+        var titles: [String] = []; p.onChange = { titles.append($0.title) }; p.start()
+        XCTAssertTrue(wait { titles.count >= 2 })
+        XCTAssertEqual(titles, ["T", ""])
+        XCTAssertEqual(pids.count, 4)
         p.stop()
     }
 
@@ -67,6 +77,24 @@ final class SystemPlayerTests: XCTestCase {
         XCTAssertTrue(wait { pids.count == 1 })
         p = nil
         XCTAssertTrue(wait { gone(pids[0]) })
+    }
+
+    /// 9000 x 9000 schwarze Punkte, gepackt nur wenige Kilobyte
+    func testRiesigesOderKaputtesBildGibtKeineFarben() throws {
+        func png(_ side: Int) throws -> Data {
+            let row = (side + 7) / 8, raw = try XCTUnwrap(CGDataProvider(data: Data(count: row * side) as CFData))
+            let image = try XCTUnwrap(CGImage(width: side, height: side, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: row,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [], provider: raw, decode: nil,
+                                              shouldInterpolate: false, intent: .defaultIntent))
+            let out = NSMutableData(), to = try XCTUnwrap(CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(to, image, nil)
+            XCTAssertTrue(CGImageDestinationFinalize(to))
+            return out as Data
+        }
+        XCTAssertEqual(CoverColors.colors(from: try png(9000)).count, 0)
+        XCTAssertEqual(CoverColors.colors(from: try png(600)).count, 4)
+        XCTAssertEqual(CoverColors.colors(from: Data("kein Bild".utf8)).count, 0)
+        XCTAssertEqual(CoverColors.colors(from: Data()).count, 0)
     }
 
     func testFarbenAusBild() throws {

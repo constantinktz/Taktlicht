@@ -70,7 +70,7 @@ public final class HueBridge {
     }
 
     public static func pair(_ b: FoundBridge, tick: @escaping (Int) -> Void) async throws -> BridgeCredentials {
-        let t = PinnedTransport(host: b.host, pin: nil)
+        let t = PinnedTransport(host: b.host, pin: nil, bridgeID: b.id)
         defer { t.invalidate() }
         let key = try await requestKey(t, seconds: 30, tick: tick)
         guard let cert = t.certSHA256 else { throw HueError("Das Zertifikat der Bridge ließ sich nicht lesen.") }
@@ -92,7 +92,12 @@ public final class HueBridge {
             tick(left)
             let r = try await t.request("POST", "/api", headers: [:], body: body)
             let reply = try? JSONDecoder().decode([Reply].self, from: r.body).first
-            if let key = reply?.success { return key }
+            if let key = reply?.success {
+                guard !key.username.isEmpty, Data(hex: key.clientkey)?.count == 16 else {
+                    throw HueError("Die Bridge hat einen unbrauchbaren Schlüssel geschickt. Versuch es noch einmal.")
+                }
+                return key
+            }
             guard reply?.error?.type == 101 else { throw HueError("Die Bridge hat das Koppeln abgelehnt.") }
             try await Task.sleep(for: pause)
         }
@@ -104,7 +109,10 @@ public final class HueBridge {
     private struct Ref: Decodable { var rid: String, rtype: String }
     private struct Meta: Decodable { var name: String, archetype: String? }
     private struct Product: Decodable { var product_archetype: String? }
-    private struct List<T: Decodable>: Decodable { var data: [T] }
+    private struct List<T: Decodable>: Decodable {
+        struct Failure: Decodable {}
+        var data: [T], errors: [Failure]?
+    }
     private struct Device: Decodable {
         var id: String, metadata: Meta, services: [Ref], product_data: Product?
         /// Nur für die Vorschau. In der Hue-App gewählte Bauform zuerst, sonst die vom Hersteller.
@@ -130,7 +138,8 @@ public final class HueBridge {
         let r = try await transport.request("GET", "/clip/v2/resource/\(type)",
                                             headers: ["hue-application-key": credentials.appKey], body: nil)
         if r.status == 401 || r.status == 403 { throw HueError("Die Bridge kennt HueMusik nicht mehr. Bitte neu koppeln.") }
-        guard r.status == 200, let list = try? JSONDecoder().decode(List<T>.self, from: r.body) else {
+        // Meldet die Bridge Fehler, kann etwas fehlen, zum Beispiel ein gesperrter Raum. Dann lieber gar nicht.
+        guard r.status == 200, let list = try? JSONDecoder().decode(List<T>.self, from: r.body), list.errors?.isEmpty != false else {
             throw HueError("Die Bridge hat eine unerwartete Antwort geschickt (\(type), Code \(r.status)).")
         }
         return list.data
@@ -154,7 +163,8 @@ public final class HueBridge {
                 return Lamp(id: LampGuard.unknownPrefix + ref.rid, name: "Unbekannte Lampe", room: nil)
             }
             let own = Set(d.services.map(\.rid) + [d.id])
-            var place = rooms.first { $0.children.contains { own.contains($0.rid) } }?.metadata.name
+            let inRooms = rooms.filter { $0.children.contains { own.contains($0.rid) } }.map(\.metadata.name)
+            var place = inRooms.first { locked.matches($0) } ?? inRooms.first
             // Steht die Lampe in einer gesperrten Zone, muss man das hier sehen, sonst greift die Sperre nicht.
             let lockedZone = zones.first { z in
                 locked.matches(z.metadata.name) && z.children.contains { own.contains($0.rid) }
@@ -234,7 +244,7 @@ public final class HueBridge {
 extension Data {
     init?(hex: String) {
         let c = Array(hex.utf8)
-        guard c.count % 2 == 0 else { return nil }
+        guard c.count % 2 == 0, hex.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
         self.init()
         for i in stride(from: 0, to: c.count, by: 2) {
             guard let b = UInt8(String(decoding: c[i..<i + 2], as: UTF8.self), radix: 16) else { return nil }

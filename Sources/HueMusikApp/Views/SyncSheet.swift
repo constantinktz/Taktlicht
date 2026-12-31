@@ -19,7 +19,7 @@ struct SyncSheet: View {
                 Text("Du hörst alle paar Sekunden einen Kick, und alle Lampen blitzen einmal dazu. Schieb das Licht, bis beides genau zusammenfällt.")
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Pausiere dafür deine Musik. Den Kick spielt HueMusik selbst.").fontWeight(.semibold)
-                if case .failed(let why) = model.phase {
+                if let why = problem {
                     Text(why).foregroundStyle(Tone.warn).fixedSize(horizontal: false, vertical: true)
                 }
                 KickFlash(feed: model.feed, real: model.lampsLive)
@@ -62,6 +62,12 @@ struct SyncSheet: View {
         .onDisappear { model.setSyncTest(false) }
     }
 
+    private var problem: String? {
+        if case .failed(let why) = model.phase { return why }
+        if model.syncFailed { return "Der Kick lässt sich nicht abspielen. Prüf das Ausgabegerät und öffne dieses Fenster noch mal." }
+        return model.phase == .off ? "HueMusik ist gestoppt. Schließ dieses Fenster und öffne es noch mal." : nil
+    }
+
     private func nudge(_ title: String, _ note: String, _ ms: Double) -> some View {
         Button { model.nudgeOffset(ms) } label: {
             VStack(spacing: 2) {
@@ -80,13 +86,14 @@ struct SyncSheet: View {
 private struct KickFlash: View {
     @ObservedObject var feed: LiveFeed
     let real: Bool
+    @Environment(\.accessibilityDimFlashingLights) private var dim
 
     var body: some View {
         RoundedRectangle(cornerRadius: 9).fill(Color.black)
-            .overlay(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(min(1, feed.state.kick))))
+            .overlay(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(min(1, feed.state.kick) * (dim ? 0.4 : 1))))
             .overlay {
                 Text(real ? "Schau auf deine Lampen, nicht hierhin" : "Lampen sind aus, der Blitz kommt hier")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(feed.state.kick > 0.5 ? Color.black : Tone.soft)
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(feed.state.kick > 0.5 && !dim ? Color.black : Tone.soft)
             }
             .frame(height: 64)
             .accessibilityHidden(true)

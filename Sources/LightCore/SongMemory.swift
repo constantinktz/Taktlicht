@@ -18,6 +18,8 @@ final class SongMemory {
     private static let lowBin = 13, bins = 414          // 150 Hz bis 5 kHz, ohne Kick-Grundton
     private static let reachT = 8, reachF = 16           // Umkreis, in dem eine Spitze die höchste sein muss
     private static let buckets = 1 << 20
+    /// Knapp über dem Wert für völlige Stille (Logarithmus von 1e-9). Dort sind alle Frequenzen gleich und jede sähe wie eine Spitze aus.
+    private static let nothing: Float = -20.7
     /// Obergrenzen, für Tests kleiner einstellbar. `piece` und `longest` in Schritten von 5 ms.
     struct Limits {
         var entries = 9_000_000, hours = 60.0 // rund 26 Stunden dichte Musik, 80 MB auf der Platte, 125 MB im Speicher
@@ -37,9 +39,19 @@ final class SongMemory {
     private struct Drop { var tape: Double, trust: Int, seen = -100.0 }
     private var drops: [Drop] = []                        // nach Bandzeit sortiert
     private var starts: [UInt32] = []                     // Anfänge zusammenhängender Aufnahmen
-    private struct Chunk { var url: URL?, base: UInt32, end: UInt32, dirty = false }
+    private struct Chunk { var url: URL?, base: UInt32, end: UInt32, dirty = false, bytes = 0 }
     private var chunks: [Chunk] = []                      // der letzte ist der laufende
     private let folder: URL?
+    /// Schreiben und Löschen laufen hier, damit eine träge Platte nie das Licht anhält. Nicht privat, damit Tests sie bremsen können.
+    let disk = DispatchQueue(label: "huemusik.memory", qos: .utility)
+    /// Was sich nicht schreiben ließ, kommt beim nächsten Mal wieder dran
+    private final class Failures: @unchecked Sendable {
+        private let lock = NSLock()
+        private var urls: Set<URL> = []
+        func add(_ u: URL) { lock.withLock { _ = urls.insert(u) } }
+        func take() -> Set<URL> { lock.withLock { defer { urls = [] }; return urls } }
+    }
+    private let failures = Failures()
 
     // MARK: Aufnahme
     private var recording: Double?                        // Bandzeit minus Musikzeit in Schritten
@@ -186,7 +198,7 @@ final class SongMemory {
         var top = wide[0]
         for w in wide.dropFirst() { vDSP_vmax(top, 1, w, 1, &top, 1, vDSP_Length(Self.bins)) }
         let mid = rows[Self.reachT], before = rows[Self.reachT - 1], after = rows[Self.reachT + 1]
-        let f = frame - 1 - Self.reachT, floor = loudest - 11
+        let f = frame - 1 - Self.reachT, floor = max(loudest - 11, Self.nothing)
         for b in 0..<Self.bins where mid[b] == top[b] && mid[b] > floor {
             let bend = before[b] - 2 * mid[b] + after[b]
             let shift = bend < -1e-6 ? 0.5 * (before[b] - after[b]) / bend : 0
@@ -315,6 +327,8 @@ final class SongMemory {
 
     /// Alle 100 ms: Wo sind wir?
     private func judge() {
+        // Endloser Mix, Radio oder Dauerrauschen ohne jede Stille: auch dann sichern und das Band begrenzen
+        if tapeEnd - chunks.last!.base > limits.longest { endPassage() }
         guard asked > 0 else { startRecordingIfNeeded(); return }
         // Spitzen stehen erst nach dem Umkreis fest, deshalb zählt die Zeit des Fingerabdrucks
         let t = base + Double((frame - Self.reachT) * Self.hop - Self.size / 2) / Self.rate
@@ -425,8 +439,6 @@ final class SongMemory {
         func byte(_ v: Float) -> UInt32 { UInt32(min(1, max(0, v)) * 255) }
         moments[i] = byte(m.energy) << 24 | byte(m.bass) << 16 | byte(m.voice) << 8 | UInt32((Self.sections.firstIndex(of: m.section) ?? 0) + 1)
         chunks[chunks.count - 1].end = max(tapeEnd, UInt32(i * 20 + 20)); chunks[chunks.count - 1].dirty = true
-        // Endloser Mix oder Radio ohne jede Stille: auch dann sichern und das Band begrenzen
-        if tapeEnd - chunks.last!.base > limits.longest { endPassage() }
     }
 
     /// Genaue Zeit des Drops (Kick, der ihn eröffnet)
@@ -514,10 +526,12 @@ final class SongMemory {
     }
 
     /// Neues auf die Platte schreiben (bei Stille und beim Beenden). Schreibt nur geänderte Stücke, je höchstens wenige MB.
-    func save() {
+    /// `wait`: erst zurückkommen, wenn alles auf der Platte ist
+    func save(wait: Bool = true) {
         endPassage()
         quiet = true
         write()
+        if wait { disk.sync {} }
     }
 
     private func nextBase() -> UInt32 { ((chunks.last?.end ?? 0) + 419) / 20 * 20 }
@@ -526,13 +540,22 @@ final class SongMemory {
 
     private func write() {
         guard let folder else { return }
-        for i in chunks.indices where chunks[i].dirty && chunks[i].end > chunks[i].base {
+        let failed = failures.take()
+        for i in chunks.indices {
+            if let u = chunks[i].url, failed.contains(u) { chunks[i].dirty = true }
+            guard chunks[i].dirty, chunks[i].end > chunks[i].base else { continue }
             if chunks[i].url == nil {
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let name = String(format: "band-%014.0f-%04x.hmb", Date().timeIntervalSince1970 * 1000, UInt32.random(in: 0...0xffff))
                 chunks[i].url = folder.appendingPathComponent(name)
             }
-            if (try? pack(chunks[i]).write(to: chunks[i].url!, options: .atomic)) != nil { chunks[i].dirty = false }
+            let data = pack(chunks[i]), url = chunks[i].url!
+            chunks[i].dirty = false; chunks[i].bytes = data.count
+            disk.async { [failures] in
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try data.write(to: url, options: .atomic)
+                } catch { failures.add(url) }
+            }
         }
     }
 
@@ -578,7 +601,7 @@ final class SongMemory {
             guard w[0] < 100_000_000, w[5..<(5 + n)].allSatisfy({ $0 < 100_000_000 }), w[(w.count - s)...].allSatisfy({ $0 <= w[0] }) else { continue }
             let base = nextBase()
             guard base < 2_000_000_000 else { break }
-            chunks.append(Chunk(url: url, base: base, end: base + w[0]))
+            chunks.append(Chunk(url: url, base: base, end: base + w[0], bytes: data.count))
             for k in 0..<n { times.append(base + w[5 + k]) }
             hashes += w[(5 + n)..<(5 + 2 * n)]
             let m0 = Int(base / 20)
@@ -623,8 +646,8 @@ final class SongMemory {
         for c in chunks.reversed() {
             guard let url = c.url else { continue }
             hours += Double(c.end - c.base) * Self.unit / 3600
-            bytes += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            if hours > limits.hours || bytes > limits.entries * 9 { try? FileManager.default.removeItem(at: url) }
+            bytes += c.bytes
+            if hours > limits.hours || bytes > limits.entries * 9 { disk.async { try? FileManager.default.removeItem(at: url) } }
         }
     }
 }

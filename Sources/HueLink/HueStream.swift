@@ -88,12 +88,20 @@ public final class HueStream: @unchecked Sendable { // geschützt durch lock und
             t.setEventHandler { [weak self] in self?.transmit() }
             t.resume()
             timer = t
+            listen()
             finishOpening(nil)
         case .failed:
             if opening != nil { finishOpening(HueError("Die Bridge nimmt den Lichtstrom nicht an.")) } else { lost() }
         case .waiting:
             if opening == nil { lost() }
         default: break
+        }
+    }
+
+    /// Die Bridge schickt keine Daten. Aber nur wer liest, merkt, dass sie den Strom beendet hat.
+    private func listen() {
+        connection.receiveMessage { [weak self] data, context, _, error in
+            if error != nil || (data == nil && context?.isFinal != false) { self?.lost() } else { self?.listen() }
         }
     }
 

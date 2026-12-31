@@ -8,9 +8,15 @@ public enum CoverColors {
     /// Für schwarz-weiße Cover: Bernstein, Warmweiß, Eisblau, Weiß
     static let neutral = [RGB(hex: 0xFFA64D), RGB(hex: 0xFFD9B0), RGB(hex: 0x9CC4FF), RGB(hex: 0xFFFFFF)]
 
-    /// 3 Grundfarben + 1 heller Akzent, leer wenn das Bild unlesbar ist
+    private static let maxSide = 8192
+
+    /// 3 Grundfarben + 1 heller Akzent, leer wenn das Bild unlesbar oder riesig ist
     public static func colors(from data: Data) -> [RGB] {
+        // Erst die Maße lesen: Ein kleines, stark gepacktes Bild kann ausgepackt viele Gigabyte brauchen
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int,
+              (1...maxSide).contains(width), (1...maxSide).contains(height),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
                   kCGImageSourceThumbnailMaxPixelSize: 96,

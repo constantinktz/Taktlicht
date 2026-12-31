@@ -3,7 +3,7 @@ import HueLink
 import LightModel
 import SwiftUI
 
-/// `HueMusikApp --snapshot bild.png [--view haupt|puls|techno|fehler|abgleich|lampen|sperre|knopf|aus] [--size 980x660]`: rendert die Oberfläche mit festen Werten, ohne Ton und Bridge.
+/// `HueMusikApp --snapshot bild.png [--view haupt|puls|techno|fehler|abgleich|lampen|sperre|knopf|auswahl|aus] [--size 980x660]`: rendert die Oberfläche mit festen Werten, ohne Ton und Bridge.
 @MainActor enum Snapshot {
     static func run(path: String) {
         let app = NSApplication.shared
@@ -14,7 +14,7 @@ import SwiftUI
         // Eigener, leerer Speicher: Die Vorschau darf echte Einstellungen weder lesen noch überschreiben
         let suite = "de.kautz.huemusik.vorschau"
         UserDefaults.standard.removePersistentDomain(forName: suite)
-        let model = AppModel(store: UserDefaults(suiteName: suite)!)
+        let model = AppModel(store: UserDefaults(suiteName: suite)!, silent: true)
         fill(model, kind)
 
         var size = NSSize(width: 980, height: 660)
@@ -24,7 +24,7 @@ import SwiftUI
         }
         let root: AnyView
         switch kind {
-        case "lampen", "sperre", "knopf": size = NSSize(width: 500, height: 690); root = AnyView(LampSheet())
+        case "lampen", "sperre", "knopf", "auswahl": size = NSSize(width: 500, height: 690); root = AnyView(LampSheet())
         case "abgleich": size = NSSize(width: 480, height: 595); root = AnyView(SyncSheet())
         default: root = AnyView(MainView())
         }
@@ -43,6 +43,11 @@ import SwiftUI
 
     private static func fill(_ model: AppModel, _ kind: String) {
         if kind == "knopf" { model.bridge = .pressButton(secondsLeft: 23); return }
+        if kind == "auswahl" {
+            model.bridge = .choose([FoundBridge(id: "001788fffe23abcd", name: "Hue Bridge - 23ABCD", host: ""),
+                                    FoundBridge(id: "001788fffe9f0412", name: "Hue Bridge - 9F0412", host: "")])
+            return
+        }
         if kind == "aus" { return }
         if kind != "sperre" { model.setLockedNames(LockedNames(text: "Mira, Rosalinde")!) }
         var lamps = [

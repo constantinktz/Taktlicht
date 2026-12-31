@@ -6,12 +6,16 @@ import LightModel
 func complain(_ text: String) { FileHandle.standardError.write(Data("huemusik: \(text)\n".utf8)) }
 func fail(_ text: String) -> Never { complain(text); exit(1) }
 
-let args = CommandLine.arguments.dropFirst()
-guard let path = args.first(where: { $0 != "--json" }) else { print("Aufruf: huemusik <audiodatei> [--json]"); exit(2) }
+let args = CommandLine.arguments.dropFirst(), usage = "Aufruf: huemusik <audiodatei> [--json]"
+if args.contains("--help") || args.contains("-h") { print(usage); exit(0) }
+let paths = args.filter { $0 != "--json" }
+if let odd = paths.first(where: { $0.hasPrefix("--") }) { complain("Unbekannte Option \(odd). \(usage)"); exit(2) }
+guard paths.count == 1, let path = paths.first else { complain(paths.isEmpty ? usage : "Nur eine Datei auf einmal. \(usage)"); exit(2) }
 let json = args.contains("--json")
 let file: AVAudioFile
 do { file = try AVAudioFile(forReading: URL(fileURLWithPath: path)) } catch { fail("\(path) lässt sich nicht als Audiodatei öffnen (\(error.localizedDescription))") }
 let rate = file.processingFormat.sampleRate
+guard rate.isFinite else { fail("\(path) nennt keine gültige Samplerate") }
 guard rate >= 4000 else { fail("Samplerate \(Int(rate)) Hz ist zu niedrig, nötig sind mindestens 4000 Hz") }
 let block = AVAudioFrameCount(rate / 50)
 guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: block) else { fail("Dieses Tonformat wird nicht unterstützt") }

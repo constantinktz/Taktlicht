@@ -24,14 +24,15 @@ struct RoomCanvas: View {
     var channels: [LightChannel]
     var kinds: [String: LampKind]
     var lamps: [Int: LampColor]
-    @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
     @Environment(\.displayScale) private var displayScale
     @State private var stage = RoomStage()
 
     var body: some View {
         Canvas(opaque: true, rendersAsynchronously: false) { ctx, size in
             stage.prepare(channels: channels, kinds: kinds, size: size, scale: displayScale)
-            stage.draw(&ctx, size: size, lamps: lamps, calm: calm)
+            stage.draw(&ctx, size: size, lamps: lamps, calm: reduceMotion || dimFlashes)
         }
     }
 }

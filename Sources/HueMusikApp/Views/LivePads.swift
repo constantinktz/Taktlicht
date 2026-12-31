@@ -18,7 +18,7 @@ import SwiftUI
     private var sources: [Pad: Set<Source>] = [:]
     private weak var model: AppModel?
     private var monitor: Any?
-    private var observers: [NSObjectProtocol] = []
+    private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
 
     func attach(_ model: AppModel) {
         self.model = model
@@ -26,10 +26,16 @@ import SwiftUI
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
         }
-        for name in [NSApplication.didResignActiveNotification, NSWindow.didResignKeyNotification, NSMenu.didBeginTrackingNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        let app = NotificationCenter.default, mac = NSWorkspace.shared.notificationCenter
+        let moments: [(NotificationCenter, Notification.Name)] = [
+            (app, NSApplication.didResignActiveNotification), (app, NSWindow.didResignKeyNotification), (app, NSMenu.didBeginTrackingNotification),
+            // Ruhezustand, Bildschirm aus oder Benutzerwechsel: Das Loslassen kommt dann nicht mehr an
+            (mac, NSWorkspace.willSleepNotification), (mac, NSWorkspace.screensDidSleepNotification), (mac, NSWorkspace.sessionDidResignActiveNotification),
+        ]
+        for (center, name) in moments {
+            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.releaseAll() }
-            })
+            }))
         }
     }
 
@@ -37,7 +43,7 @@ import SwiftUI
         releaseAll()
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        observers.forEach(NotificationCenter.default.removeObserver)
+        for o in observers { o.center.removeObserver(o.token) }
         observers = []
     }
 
@@ -100,8 +106,8 @@ import SwiftUI
         }
         // Beim Tippen in ein Textfeld gehören alle Tasten dem Text, Loslassen zählt trotzdem
         let typing = event.window?.firstResponder is NSText
-        if event.type == .keyDown, !typing, !command, !event.isARepeat, let scene = scene(for: event) {
-            model?.toggleScene(scene)
+        if event.type == .keyDown, !typing, !command, let scene = scene(for: event) {
+            if !event.isARepeat { model?.toggleScene(scene) }
             return true
         }
         guard let pad = Self.pad(for: event) else { return false }
@@ -188,7 +194,9 @@ private struct PadFace<Fill: View>: View {
         .gesture(DragGesture(minimumDistance: 0).updating($down) { _, s, _ in s = true })
         .onChange(of: down) { _, now in now && enabled ? pads.press(pad, .mouse) : pads.release(pad, .mouse) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title).accessibilityHint(note)
+        .accessibilityLabel(title)
+        // Mit VoiceOver lässt sich nichts halten: Einmal drücken schaltet ein, noch mal aus
+        .accessibilityHint(tap ? note : held ? "Noch mal drücken lässt los" : "Einmal drücken hält, noch mal drücken lässt los")
         .accessibilityAddTraits(held ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction {
             if tap { pads.press(pad, .mouse); pads.release(pad, .mouse) }

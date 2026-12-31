@@ -27,6 +27,8 @@ public final class Engine {
     private var queue: [Hit] = []
     private var pendingDrops: [Double] = []
     private var lastDropSeen = -100.0, lastRender: Double?, wasSilent = true
+    /// 4 s, denn AirPlay spielt rund 2 s später. Das Licht braucht dann die Werte von damals.
+    private static let historyLength = 400
     /// Alle erkannten Schläge, zum Prüfen
     public var onHit: ((Hit) -> Void)?
 
@@ -89,7 +91,7 @@ public final class Engine {
         feel.feed(mono, sampleRate: innerRate)
         analyzer.process(mono) { f in
             let t = f.time - Self.onsetLag
-            if f.silent, !wasSilent { memory.save(); key.reset(); clock.reset(); voice.reset(); feel.reset() }
+            if f.silent, !wasSilent { memory.save(wait: false); key.reset(); clock.reset(); voice.reset(); feel.reset() }
             wasSilent = f.silent
             clock.push(f.flux, time: t)
             sections.push(f)
@@ -125,7 +127,7 @@ public final class Engine {
                 if let k = openingKick(near: d) { memory.markDrop(at: k) }
             }
             history.append((f, Double(sections.energy), Double(sections.build), sections.section, voice.current))
-            if history.count > 100 { history.removeFirst() }
+            if history.count > Self.historyLength { history.removeFirst() }
         }
     }
 
@@ -226,7 +228,9 @@ public final class Engine {
 
     /// Licht für den Moment `t` der Musik. t < heard: Musik ist noch nicht im Ohr (AirPods).
     /// t > heard: Licht muss vorausschauen (Lautsprecher), dann hilft das gemerkte Muster.
-    public func render(at t: Double) -> LiveState {
+    public func render(at wanted: Double) -> LiveState {
+        // Ein unsinniger Zeitpunkt (kaputter Versatz) würde beim Umrechnen in Schritte abstürzen
+        let t = wanted.isFinite ? min(heard + 60, max(heard - 60, wanted)) : heard
         let dt = min(0.1, max(0.001, t - (lastRender ?? t - 0.02)))
         lastRender = t
         if t > heard { queue += groove.predict(from: heard, until: t, clock: clock) }
@@ -258,7 +262,7 @@ public final class Engine {
         }
         if let from = manualBuild {
             // In rund 6 s auf volle Spannung
-            i.build = min(1, 0.15 + (t - from) / 6); i.section = .aufbau; i.energy = max(i.energy, 0.5)
+            i.build = min(1, max(0, 0.15 + (t - from) / 6)); i.section = .aufbau; i.energy = max(i.energy, 0.5)
         }
         if let d = wantedDrop, d > t {
             s.dropIn = d - t

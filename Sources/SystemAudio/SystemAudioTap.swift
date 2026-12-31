@@ -50,8 +50,8 @@ public final class SystemAudioTap {
         try control.sync {
             guard !running else { return }
             watchSystem() // vor dem Aufbau, sonst geht ein Gerätewechsel währenddessen verloren
-            do { try build() } catch { teardown(); unwatchSystem(); throw error }
-            running = true
+            running = true // vor dem Aufbau, damit er selbst einen neuen Aufbau bestellen kann
+            do { try build() } catch { running = false; teardown(); unwatchSystem(); throw error }
         }
     }
 
@@ -74,6 +74,7 @@ public final class SystemAudioTap {
         guard device != kAudioObjectUnknown else { throw SystemAudioError.noOutputDevice }
         let uid = try Self.readString(device, kAudioDevicePropertyDeviceUID)
         let name = (try? Self.readString(device, kAudioObjectPropertyName)) ?? "Unbekannt"
+        let deviceRate = Self.rate(of: device)
 
         // Auch uns selbst: Der Kick im Sync-Test geht so denselben Weg wie Musik. Sonst macht die App keinen Ton.
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
@@ -133,6 +134,8 @@ public final class SystemAudioTap {
         try Self.check(AudioDeviceStart(aggregateID, proc), "Das Mithören startet nicht")
 
         watch(device)
+        // Wechselt die Samplerate während des Aufbaus, kommt keine Meldung mehr und das Tempo wäre dauerhaft falsch
+        if Self.rate(of: device) != deviceRate { scheduleRebuild() }
         let latency = Self.latency(of: device, rate: rate)
         lock.withLock { _outputName = name; _outputLatency = latency }
         DispatchQueue.main.async { [weak self] in self?.onDeviceChange?(name, latency) }
@@ -173,7 +176,8 @@ public final class SystemAudioTap {
             self.teardown()
             do { try self.build() } catch {
                 self.teardown()
-                if attempt < 8 { self.scheduleRebuild(after: 1, attempt: attempt + 1) }
+                // Nie ganz aufgeben: Die App zeigt weiter „hört zu“, und nicht jeder Fehler endet mit einer Meldung
+                self.scheduleRebuild(after: attempt < 8 ? 1 : 10, attempt: attempt + 1)
             }
         }
         rebuildWork = work
@@ -284,13 +288,21 @@ public final class SystemAudioTap {
     /// Zeit vom Mischen bis zum Ohr, soweit das Gerät sie ehrlich meldet
     private static func latency(of device: AudioObjectID, rate: Double) -> Double {
         let out = kAudioObjectPropertyScopeOutput
-        var frames: UInt32 = (try? read(device, kAudioDevicePropertyLatency, UInt32(0), out)) ?? 0
-        frames += (try? read(device, kAudioDevicePropertySafetyOffset, UInt32(0), out)) ?? 0
-        frames += (try? read(device, kAudioDevicePropertyBufferFrameSize, UInt32(0), out)) ?? 0
-        if let stream = streams(device, out).first {
-            frames += (try? read(stream, kAudioStreamPropertyLatency, UInt32(0))) ?? 0
-        }
-        let own: Double = (try? read(device, kAudioDevicePropertyNominalSampleRate, 0.0)) ?? 0
-        return Double(frames) / (own > 0 ? own : rate)
+        var frames = [kAudioDevicePropertyLatency, kAudioDevicePropertySafetyOffset, kAudioDevicePropertyBufferFrameSize]
+            .map { (try? read(device, $0, UInt32(0), out)) ?? 0 }
+        if let stream = streams(device, out).first { frames.append((try? read(stream, kAudioStreamPropertyLatency, UInt32(0))) ?? 0) }
+        let own = Self.rate(of: device)
+        return seconds(frames, rate: own > 0 ? own : rate)
+    }
+
+    /// Als Kommazahl addieren, UInt32 würde bei unsinnigen Treiberwerten überlaufen und abstürzen.
+    /// Über 5 s meldet kein echtes Gerät (AirPlay liegt bei etwa 2 s), dann lieber gar kein Ausgleich.
+    static func seconds(_ frames: [UInt32], rate: Double) -> Double {
+        let s = frames.reduce(0.0) { $0 + Double($1) } / rate
+        return (0...5).contains(s) ? s : 0
+    }
+
+    private static func rate(of device: AudioObjectID) -> Double {
+        (try? read(device, kAudioDevicePropertyNominalSampleRate, 0.0)) ?? 0
     }
 }

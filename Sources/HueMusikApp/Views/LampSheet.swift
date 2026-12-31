@@ -60,6 +60,10 @@ struct LampSheet: View {
             case .searching:
                 HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Suche im Heimnetz") }
                 Text("Fragt macOS nach dem lokalen Netzwerk, bitte erlauben.").foregroundStyle(Tone.soft)
+                cancel
+            case .choose(let found):
+                choice(found)
+                cancel
             case .pressButton(let left):
                 Text("Drück jetzt den runden Knopf auf der Bridge").font(.system(size: 17, weight: .semibold))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -67,6 +71,7 @@ struct LampSheet: View {
                     Text("Sekunden").foregroundStyle(Tone.soft)
                 }
                 .accessibilityElement(children: .combine)
+                cancel
             case .failed(let why):
                 Text(why).foregroundStyle(Tone.warn)
                 Button("Nochmal versuchen") { model.connectBridge() }.buttonStyle(QuietButton(filled: true))
@@ -75,6 +80,36 @@ struct LampSheet: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var cancel: some View { Button("Abbrechen") { model.cancelPairing() }.buttonStyle(QuietButton()) }
+
+    /// Nur bei mehreren Bridges im Netz
+    @ViewBuilder private func choice(_ found: [FoundBridge]) -> some View {
+        Text("Welche Bridge ist deine?").font(.system(size: 17, weight: .semibold))
+        Text("\(found.count) gefunden. Danach drückst du auf der gewählten den runden Knopf.").foregroundStyle(Tone.soft)
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(found) { b in
+                    Button { model.pair(b) } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(b.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                Text("Kennung \(b.id.suffix(6).uppercased())").font(.system(size: 12)).foregroundStyle(Tone.soft)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tone.soft)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 14).frame(height: 46)
+                    }
+                    .buttonStyle(PlainPress())
+                    if b != found.last { Rectangle().fill(Tone.line).frame(height: 1).padding(.leading, 14) }
+                }
+            }
+        }
+        .frame(height: min(282, Double(found.count) * 47 - 1))
+        .background(Tone.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 9))
     }
 
     // MARK: Auswählen
@@ -90,6 +125,10 @@ struct LampSheet: View {
             if asking { question } else { lockedRow }
             if asking {
                 EmptyView()
+            } else if model.areas.isEmpty, let problem = model.lampError {
+                Text(problem).foregroundStyle(Tone.warn).fixedSize(horizontal: false, vertical: true)
+            } else if model.areas.isEmpty, model.loadingAreas {
+                HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Lade die Bereiche") }
             } else if model.areas.isEmpty {
                 Text("Noch kein Entertainment-Bereich da. Leg in der Hue-App einen an, nur mit deinen eigenen Lampen, und lade dann neu.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -104,6 +143,7 @@ struct LampSheet: View {
                     .labelsHidden().frame(maxWidth: 230)
                 }
                 if let area = model.selectedArea { areaDetail(area) } else {
+                    if let problem = model.lampError { Text(problem).foregroundStyle(Tone.warn).fixedSize(horizontal: false, vertical: true) }
                     Text("Wähl den Bereich, in dem nur deine Lampen sind.").foregroundStyle(Tone.soft)
                 }
             }

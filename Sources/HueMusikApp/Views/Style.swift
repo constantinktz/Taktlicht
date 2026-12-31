@@ -146,6 +146,7 @@ struct SliderRow: View {
         HStack(spacing: 10) {
             Text(title).foregroundStyle(Tone.soft).frame(width: 66, alignment: .leading)
             Slider(value: $value, in: range) { Text(title) }.labelsHidden().controlSize(.small).tint(Tone.bone)
+                .accessibilityValue("\(Int((value * 100).rounded())) Prozent")
             Text("\(Int((value * 100).rounded())) %").monospacedDigit().frame(width: 42, alignment: .trailing)
         }
         .font(.system(size: 12))

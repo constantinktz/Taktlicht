@@ -19,15 +19,32 @@ private final class LatestState: @unchecked Sendable {
     func take() -> LiveState? { lock.withLock { let v = value; value = nil; return v } }
 }
 
+/// Wartet auf Arbeit, aber nie länger als erlaubt. Eine TaskGroup ginge nicht: Sie wartet am Ende doch auf alle.
+func wait(atMost seconds: Double, for work: [Task<Void, Never>]) async {
+    final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cont: CheckedContinuation<Void, Never>?
+        init(_ c: CheckedContinuation<Void, Never>) { cont = c }
+        func finish() { lock.withLock { let c = cont; cont = nil; return c }?.resume() }
+    }
+    await withCheckedContinuation { c in
+        let once = Once(c)
+        Task.detached { for w in work { await w.value }; once.finish() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.finish() }
+    }
+}
+
 /// Einzelne Kicks mit langer Pause für den Sync-Test
 private final class Metronome {
     private let engine = AVAudioEngine(), player = AVAudioPlayerNode()
     private var ready = false, interval: Double?, observer: NSObjectProtocol?
+    /// Nach einem Gerätewechsel ging es nicht weiter
+    var onFail: (() -> Void)?
 
     init() {
         // Bei neuem Ausgabegerät hält macOS die Engine an, dann neu starten
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            if let self, let s = self.interval { _ = self.start(every: s) }
+            if let self, let s = self.interval, !self.start(every: s) { self.onFail?() }
         }
     }
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
@@ -69,6 +86,8 @@ private final class ShowRunner {
     private static let screenLead = 3
     var onQuiet: ((Bool) -> Void)?
     private var quietSince = 0.0, quiet = false
+    /// Gerade gehalten. Eine neue Engine nach Gerätewechsel muss das wissen.
+    private var dark = false, strobing = false
     private var outputLatency = 0.0, clockOffset: Double?, lastAudio = 0.0, idleTime = 0.0, tick = 0, lastT = -1.0
 
     func update(settings: ShowSettings, cover: [RGB], channels: [LightChannel]) {
@@ -83,7 +102,7 @@ private final class ShowRunner {
     func setStream(_ s: HueStream?) { queue.async { self.stream = s } }
     func setLatency(_ s: Double) { queue.async { self.outputLatency = s; self.clockOffset = nil } }
     func drop() { queue.async { self.engine?.triggerDrop() } }
-    func blackout(_ on: Bool) { queue.async { self.engine?.blackout = on } }
+    func blackout(_ on: Bool) { queue.async { self.dark = on; self.engine?.blackout = on } }
     func manualBuild(_ on: Bool) { queue.async { self.engine?.setManualBuild(on) } }
     func cancelBuild() { queue.async { self.engine?.cancelManualBuild() } }
     func syncTest(_ on: Bool, every seconds: Double) {
@@ -93,17 +112,19 @@ private final class ShowRunner {
         }
     }
     private var interval = 2.0
-    func strobe(_ on: Bool) { queue.async { self.engine?.strobe = on } }
+    func strobe(_ on: Bool) { queue.async { self.strobing = on; self.engine?.strobe = on } }
     private var testing = false
 
     func audio(_ p: UnsafeBufferPointer<Float>, _ rate: Double, _ host: Double) {
         let copy = Array(p)
         queue.async { [self] in
+            guard timer != nil else { return } // Nachzügler nach dem Stoppen
             if engine == nil || engine!.sampleRate != rate {
                 engine?.saveMemory() // sonst kennt die neue das zuletzt Gehörte nicht
                 let e = Engine(sampleRate: rate, memory: Self.memoryFolder)
                 e.settings = settings; e.coverColors = cover; e.director.channels = channels
                 e.syncTest = testing; e.syncInterval = interval
+                e.blackout = dark; e.strobe = strobing
                 engine = e; clockOffset = nil; lastT = -1
             }
             guard let e = engine else { return }
@@ -119,7 +140,7 @@ private final class ShowRunner {
     func start() {
         queue.async { [self] in
             guard timer == nil else { return }
-            quietSince = CACurrentMediaTime(); quiet = false
+            quietSince = CACurrentMediaTime(); quiet = false; onQuiet?(false)
             let t = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
             t.schedule(deadline: .now(), repeating: .milliseconds(20), leeway: .milliseconds(1))
             t.setEventHandler { [weak self] in self?.step() }
@@ -129,6 +150,7 @@ private final class ShowRunner {
     func stop() {
         queue.async { [self] in
             timer?.cancel(); timer = nil; engine?.saveMemory(); engine = nil; clockOffset = nil; lastT = -1; screen = []
+            dark = false; strobing = false
             onState?(LiveState())
         }
     }
@@ -155,7 +177,7 @@ private final class ShowRunner {
 
 @MainActor final class AppModel: ObservableObject {
     enum Phase: Equatable { case off, starting, running, failed(String) }
-    enum BridgeStatus: Equatable { case none, searching, pressButton(secondsLeft: Int), connected(String), failed(String) }
+    enum BridgeStatus: Equatable { case none, searching, choose([FoundBridge]), pressButton(secondsLeft: Int), connected(String), failed(String) }
 
     let feed = LiveFeed()
     @Published var phase = Phase.off {
@@ -173,6 +195,7 @@ private final class ShowRunner {
     @Published var outputLatencyMs = 0.0
     @Published var bridge = BridgeStatus.none
     @Published var areas: [EntertainmentArea] = []
+    @Published private(set) var loadingAreas = false
     @Published var selectedAreaID: String?
     @Published var allowedLampIDs: Set<String> = []
     /// Wessen Lampen nie angehen dürfen. Unbeantwortet sperrt alles.
@@ -188,8 +211,10 @@ private final class ShowRunner {
     @Published var hearsNothing = false
     /// Sync-Test: gleichmäßiger Kick, alle Lampen blitzen dazu. Offset verschieben, bis beides eins ist.
     @Published var syncTest = false
+    /// Der Kick ließ sich nicht abspielen
+    @Published private(set) var syncFailed = false
     /// Pause zwischen den Kicks im Sync-Test in Sekunden (1, 2 oder 3)
-    @Published var syncPause = 2.0 { didSet { if syncTest, syncPause != oldValue { _ = metronome.start(every: syncPause); runner.syncTest(true, every: syncPause) } } }
+    @Published var syncPause = 2.0 { didSet { if syncTest, syncPause != oldValue { if playKick() { runner.syncTest(true, every: syncPause) } else { failSync() } } } }
     @Published var scenes: [ShowScene] = ShowScene.starters { didSet { store.set(try? JSONEncoder().encode(scenes), forKey: "scenes") } }
     /// Welche Szene an ist. Noch mal antippen schaltet sie aus.
     @Published var sceneSwitch = SceneSwitch() { didSet { store.set(try? JSONEncoder().encode(sceneSwitch), forKey: "sceneSwitch") } }
@@ -217,10 +242,12 @@ private final class ShowRunner {
     private var streamWish = 0, retries = 0, areaLoad = 0, quitting = false
     /// Start und Stopp laufen streng nacheinander, sonst überholt ein altes „stop“ das neue „start“.
     private var lampJob: Task<Void, Never>?
-    private let store: UserDefaults
+    private let store: UserDefaults, silent: Bool
 
-    init(store: UserDefaults = .standard) {
+    /// `silent`: Bild-Modus, der Sync-Test macht dann keinen Ton
+    init(store: UserDefaults = .standard, silent: Bool = false) {
         self.store = store
+        self.silent = silent
         if let d = store.data(forKey: "settings"), let s = try? JSONDecoder().decode(ShowSettings.self, from: d) { settings = s }
         allowedLampIDs = Set(store.stringArray(forKey: "allowedLamps") ?? [])
         lockedNames = LockedNames.load(from: store)
@@ -240,7 +267,8 @@ private final class ShowRunner {
         }
         tap.onAudio = { [runner] p, rate, host in runner.audio(p, rate, host) }
         tap.onDeviceChange = { [weak self] name, latency in Task { @MainActor in self?.output(name, latency) } }
-        nowPlaying.onTrack = { [weak self] t in Task { @MainActor in self?.track = t } }
+        nowPlaying.onTrack = { [weak self] t in Task { @MainActor in if self?.phase == .running { self?.track = t } } }
+        metronome.onFail = { [weak self] in MainActor.assumeIsolated { self?.failSync() } }
         push()
     }
 
@@ -262,11 +290,13 @@ private final class ShowRunner {
         let changed = name != outputName
         outputName = name; outputLatencyMs = latency * 1000; runner.setLatency(latency)
         guard changed else { return }
-        let saved = (store.dictionary(forKey: "offsets") as? [String: Double])?[name]
+        let saved = (store.dictionary(forKey: "offsets") as? [String: Double])?[name].flatMap(Self.saneOffset)
         loadingOffset = true; settings.offsetMs = saved ?? 0; loadingOffset = false
         deviceTuned = saved != nil
     }
     private var loadingOffset = false
+    /// Gespeichertes kann beschädigt sein: auf den Bereich des Reglers begrenzen, Unbrauchbares gilt als nicht gespeichert
+    private static func saneOffset(_ ms: Double) -> Double? { ms.isFinite ? min(300, max(-300, ms)) : nil }
     /// AirPods und Lautsprecher brauchen verschiedene Werte, deshalb je Gerät merken
     private func rememberOffset() {
         guard !outputName.isEmpty else { return }
@@ -279,7 +309,7 @@ private final class ShowRunner {
     // MARK: Hören
 
     func start() {
-        guard phase != .running, phase != .starting else { return }
+        guard phase != .running, phase != .starting, !quitting else { return }
         phase = .starting
         do {
             try tap.start()
@@ -292,7 +322,7 @@ private final class ShowRunner {
         setSyncTest(false)
         setLampsLive(false)
         tap.stop(); nowPlaying.stop(); runner.stop()
-        phase = .off; hearsNothing = false
+        phase = .off; hearsNothing = false; track = nil
     }
     func toggle() { phase == .running ? stop() : start() }
     func triggerDrop() { runner.drop() }
@@ -315,10 +345,12 @@ private final class ShowRunner {
     /// Aufbau abbrechen, ohne dass ein Drop kommt
     func cancelManualBuild() { runner.cancelBuild() }
     func setSyncTest(_ on: Bool) {
+        syncFailed = false
         guard on != syncTest else { return }
         if on {
             if phase != .running { start() }
-            guard phase == .running, metronome.start(every: syncPause) else { return }
+            guard phase == .running else { return }
+            guard playKick() else { syncFailed = true; return }
         } else { metronome.stop() }
         syncTest = on
         runner.syncTest(on, every: syncPause)
@@ -326,6 +358,14 @@ private final class ShowRunner {
         if !on { rememberOffset() }
     }
     private let metronome = Metronome()
+    private func playKick() -> Bool { silent || metronome.start(every: syncPause) }
+    /// Mitten im Test kein Ton mehr: beenden und sagen, aber den Wert nicht als eingestellt merken
+    private func failSync() {
+        guard syncTest else { return }
+        metronome.stop()
+        syncTest = false; syncFailed = true
+        runner.syncTest(false, every: syncPause)
+    }
 
     // MARK: Lampen
 
@@ -347,6 +387,7 @@ private final class ShowRunner {
         guard !isLocked(lamp) else { return }
         if on { allowedLampIDs.insert(lamp.id) } else { allowedLampIDs.remove(lamp.id) }
         store.set(Array(allowedLampIDs), forKey: "allowedLamps")
+        lampError = nil // „Noch nicht freigegeben“ stimmt jetzt nicht mehr, der aktuelle Grund steht ohnehin da
         if !on, lampsLive, selectedArea?.lamps.contains(lamp) == true { setLampsLive(false) }
     }
 
@@ -431,51 +472,90 @@ private final class ShowRunner {
         }
     }
 
-    /// Vor dem Beenden der App: Lampen sauber freigeben
-    func shutdown() async {
+    /// Vor dem Beenden der App: Lampen sauber freigeben. Dauert höchstens `limit` Sekunden, auch wenn Bridge oder Ton hängen.
+    /// Klappt die Freigabe nicht mehr, gibt die Bridge den Bereich nach rund 10 s ohne Daten selbst frei.
+    func shutdown(limit: Double = 4) async {
+        guard !quitting else { return }
         quitting = true
+        cancelPairing()
+        metronome.stop()
         setLampsLive(false)
-        await lampJob?.value // auch ein gerade laufender Start oder Stopp muss erst zu Ende sein
-        runner.saveMemory()
-        tap.stop(); nowPlaying.stop()
+        nowPlaying.stop()
+        // Beide sichern sich über ihre eigene Queue ab
+        nonisolated(unsafe) let runner = runner, tap = tap
+        let rest = Task {
+            await withCheckedContinuation { c in
+                DispatchQueue.global().async { runner.saveMemory(); tap.stop(); c.resume() }
+            }
+        }
+        // Auch ein gerade laufender Start oder Stopp soll erst zu Ende sein
+        await wait(atMost: limit, for: [lampJob, rest].compactMap { $0 })
     }
 
+    private var pairing: Task<Void, Never>?, pairRun = 0
+
+    /// Eine Bridge im Netz: gleich koppeln. Mehrere: erst fragen, welche.
     func connectBridge() {
-        guard bridge != .searching else { return }
+        guard pairing == nil, link == nil, !quitting else { return }
         bridge = .searching
-        Task {
+        pairing = Task {
             let found = await HueBridge.discover(timeout: 6)
-            guard let b = found.first else {
-                bridge = .failed("Keine Bridge gefunden. Ist die Freigabe für das lokale Netzwerk an?"); return
-            }
-            bridge = .pressButton(secondsLeft: 30)
+            guard !Task.isCancelled else { return }
+            pairing = nil
+            if found.isEmpty {
+                bridge = .failed("Keine Bridge gefunden. Ist die Freigabe für das lokale Netzwerk an?")
+            } else if found.count == 1 { pair(found[0]) } else { bridge = .choose(found) }
+        }
+    }
+    func pair(_ b: FoundBridge) {
+        guard pairing == nil, link == nil, !quitting else { return }
+        bridge = .pressButton(secondsLeft: 30)
+        pairRun += 1
+        let mine = pairRun
+        pairing = Task {
             do {
                 let c = try await HueBridge.pair(b) { left in
-                    Task { @MainActor in if case .pressButton = self.bridge { self.bridge = .pressButton(secondsLeft: left) } }
+                    Task { @MainActor in
+                        if mine == self.pairRun, case .pressButton = self.bridge { self.bridge = .pressButton(secondsLeft: left) }
+                    }
                 }
+                guard !Task.isCancelled else { return }
+                pairing = nil
                 try CredentialStore.save(c)
                 link = HueBridge(c)
                 bridge = .connected(c.name)
                 reloadAreas()
-            } catch { bridge = .failed(error.localizedDescription) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                pairing = nil
+                bridge = .failed(error.localizedDescription)
+            }
         }
+    }
+    /// Suche, Auswahl oder Koppeln abbrechen. Eine Antwort, die noch unterwegs ist, zählt danach nicht mehr.
+    func cancelPairing() {
+        pairing?.cancel()
+        pairing = nil; pairRun += 1
+        if link == nil { bridge = .none }
     }
     func forgetBridge() {
         setLampsLive(false)
         CredentialStore.delete()
-        link = nil; areas = []; bridge = .none; areaLoad += 1
+        link = nil; areas = []; bridge = .none; areaLoad += 1; loadingAreas = false
         selectArea(nil)
     }
     func reloadAreas() { lampError = nil; reloadAreas(thenLamps: false) }
     private func reloadAreas(thenLamps: Bool) {
         guard let link else { return }
         areaLoad += 1
+        loadingAreas = true
         let mine = areaLoad, wish = streamWish, locked = lockedNames
         Task {
             do {
                 let fresh = try await link.areas(locked: locked)
                 // Inzwischen getrennt, neu geladen oder andere Sperrliste? Dann ist dieser Stand veraltet.
                 guard mine == areaLoad else { return }
+                loadingAreas = false
                 areas = fresh
                 if selectedArea == nil { selectedAreaID = nil }
                 revokeLocked()
@@ -487,7 +567,7 @@ private final class ShowRunner {
                 }
                 // Nur wenn ausdrücklich gewünscht. Die Freigabe jeder Lampe wird dabei wie immer geprüft.
                 if thenLamps, wish == streamWish, !lampsLive, let area = selectedArea, blockReason(area) == nil { setLampsLive(true) }
-            } catch { if mine == areaLoad { lampError = error.localizedDescription } }
+            } catch { if mine == areaLoad { loadingAreas = false; lampError = error.localizedDescription } }
         }
     }
     /// Gesperrte Lampen verlieren ihre Freigabe. Fällt der Name später weg, muss man sie neu erlauben.

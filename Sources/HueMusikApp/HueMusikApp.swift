@@ -34,6 +34,7 @@ struct HueMusikApp: App {
         } label: {
             Image(systemName: model.phase == .running ? "lightbulb.2.fill" : "lightbulb.2")
                 .accessibilityLabel("HueMusik")
+                .onAppear { quit.model = model } // auch wenn das Fenster nie aufging
         }
     }
 }
@@ -41,6 +42,10 @@ struct HueMusikApp: App {
 struct ShowCommands: Commands {
     @ObservedObject var model: AppModel
     @ObservedObject var desk: Desk
+    @Environment(\.openWindow) private var openWindow
+
+    /// Holt auch das Fenster nach vorn, sonst täte der Befehl bei geschlossenem Fenster nichts
+    private func open(_ sheet: Desk.Sheet) { openWindow(id: "main"); desk.sheet = sheet }
 
     var body: some Commands {
         CommandMenu("Show") {
@@ -55,9 +60,9 @@ struct ShowCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 2)")), modifiers: .command)
             }
             Divider()
-            Button("Lampen einrichten") { desk.sheet = .lamps }
+            Button("Lampen einrichten") { open(.lamps) }
                 .keyboardShortcut("l", modifiers: .command)
-            Button("Licht und Ton abgleichen") { desk.sheet = .sync }
+            Button("Licht und Ton abgleichen") { open(.sync) }
                 .keyboardShortcut("t", modifiers: .command)
                 .disabled(model.phase == .starting)
             Button("Licht 10 ms früher") { model.nudgeOffset(-10) }
@@ -100,9 +105,14 @@ struct MenuBarContent: View {
 /// Gibt die Lampen frei, bevor die App zugeht.
 final class QuitDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+    private var leaving = false
     /// Immer über shutdown: Auch nach dem Stoppen kann noch ein Zugriff auf die Bridge offen sein.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model else { return .terminateNow }
+        guard !leaving else { return .terminateLater }
+        leaving = true
+        // Notausgang, falls der Hauptthread selbst feststeckt und shutdown gar nicht zum Zug kommt
+        DispatchQueue.global().asyncAfter(deadline: .now() + 7) { _exit(0) }
         Task { @MainActor in
             await model.shutdown()
             sender.reply(toApplicationShouldTerminate: true)

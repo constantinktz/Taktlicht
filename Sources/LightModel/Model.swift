@@ -184,6 +184,11 @@ public struct ShowSettings: Codable, Equatable, Sendable {
         maxBrightness = get(.maxBrightness, maxBrightness); offsetMs = get(.offsetMs, offsetMs); motion = get(.motion, motion)
         showHats = get(.showHats, showHats); phraseBars = get(.phraseBars, phraseBars); voice = get(.voice, voice)
         autopilot = get(.autopilot, autopilot); colorPlay = get(.colorPlay, colorPlay)
+        // Unsinnige Werte auf den Bereich der Regler holen
+        func fit(_ v: Double, _ lo: Double, _ hi: Double) -> Double { min(hi, max(lo, v)) }
+        intensity = fit(intensity, 0, 1); maxBrightness = fit(maxBrightness, 0.1, 1); offsetMs = fit(offsetMs, -300, 300)
+        voice = fit(voice, 0, 1); colorPlay = fit(colorPlay, 0, 1)
+        if ![4, 8, 16, 32].contains(phraseBars) { phraseBars = 8 }
     }
 }
 
@@ -191,6 +196,12 @@ public struct ShowSettings: Codable, Equatable, Sendable {
 public struct ShowScene: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID, name: String, settings: ShowSettings
     public init(id: UUID = UUID(), name: String, settings: ShowSettings) { self.id = id; self.name = name; self.settings = settings }
+    /// Fehlt ein Feld, bleibt die Szene trotzdem erhalten. Sonst wären mit ihr alle anderen weg.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func get<T: Decodable>(_ k: CodingKeys, _ or: @autoclosure () -> T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? or() }
+        self.init(id: get(.id, UUID()), name: get(.name, "Szene"), settings: get(.settings, ShowSettings()))
+    }
     public static func == (a: ShowScene, b: ShowScene) -> Bool { a.id == b.id && a.name == b.name && a.settings == b.settings }
     public func hash(into h: inout Hasher) { h.combine(id) }
 

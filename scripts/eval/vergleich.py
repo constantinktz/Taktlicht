@@ -28,7 +28,9 @@ def run(f):
     """Eine Zeile der Tabelle, None wenn die Referenz zu wenig Schläge hat (z. B. Stille)"""
     ref = json.loads(f.with_suffix(".ref.json").read_text())
     if len(ref["beats"]) < 2: return None
-    e = json.loads(subprocess.run([sys.argv[1], str(f), "--json"], capture_output=True, text=True, check=True).stdout)
+    p = subprocess.run([sys.argv[1], str(f), "--json"], capture_output=True, text=True)
+    if p.returncode: sys.exit(f"{f.name}: {p.stderr.strip() or f'huemusik endet mit {p.returncode}'}")
+    e = json.loads(p.stdout)
     b = ref["beats"]; gaps = sorted(y - x for x, y in zip(b, b[1:]))
     best = max(((f1(e["beats"], v, 8), k) for k, v in variants(b).items()))
     return (f.stem, 60 / gaps[len(gaps) // 2], e["bpm"], f1(e["beats"], b, 8), best, f1(e["einsen"], ref["einsen"], 12),
@@ -36,6 +38,7 @@ def run(f):
 
 if len(sys.argv) != 3: sys.exit(__doc__)
 files = sorted(p for p in pathlib.Path(sys.argv[2]).glob("*.wav") if p.with_suffix(".ref.json").exists())
+if not files: sys.exit(f"In {sys.argv[2]} liegt keine wav mit ref.json. Erst referenz.py laufen lassen.")
 print(f"{'Stück':22} {'Ref':>6} {'BPM':>6} {'Takt':>5} {'beste Lesart':>14} {'Eins':>5} {'sicher':>7} {'Spr.':>4} {'Kick/S':>6} {'Snr/S':>6} {'Conf':>5}")
 with ThreadPoolExecutor(6) as pool:
     for f, r in zip(files, pool.map(run, files)):

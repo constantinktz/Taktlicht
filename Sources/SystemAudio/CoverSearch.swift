@@ -7,21 +7,49 @@ enum CoverSearch {
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 8; c.httpShouldSetCookies = false
+        c.timeoutIntervalForRequest = 8 // so lange darf nichts ankommen
+        c.timeoutIntervalForResource = 20 // so lange darf alles zusammen dauern
+        c.httpShouldSetCookies = false
+        // Sonst schickt macOS die Sprachliste und die Systemversion mit
+        c.httpAdditionalHeaders = ["User-Agent": "HueMusik", "Accept-Language": "de"]
         return URLSession(configuration: c)
     }()
 
+    /// Folgt Umleitungen nur, wenn sie verschlüsselt bleiben
+    private final class OnlyHTTPS: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(request.url?.scheme == "https" ? request : nil)
+        }
+    }
+
+    /// Lädt nur über https und höchstens `limit` Bytes, sonst nil
+    static func load(_ url: URL, limit: Int, session: URLSession = session) async -> Data? {
+        guard url.scheme == "https", let (bytes, answer) = try? await session.bytes(from: url, delegate: OnlyHTTPS()) else { return nil }
+        defer { bytes.task.cancel() }
+        guard (answer as? HTTPURLResponse)?.statusCode == 200, answer.expectedContentLength <= Int64(limit) else { return nil }
+        var data = Data()
+        do {
+            for try await b in bytes {
+                guard data.count < limit else { return nil }
+                data.append(b)
+            }
+        } catch { return nil }
+        return data
+    }
+
     static func cover(title: String, artist: String, album: String) async -> Data? {
+        // Webseiten können beliebig lange Titel melden, die würden das Aufräumen und die Adresse sprengen
+        guard [title, artist, album].allSatisfy({ $0.utf8.count <= 500 }) else { return nil }
         let (t, a) = tidy(title: title, artist: artist)
         guard !t.isEmpty, !a.isEmpty else { return nil }
         var u = URLComponents(string: "https://itunes.apple.com/search")!
         u.queryItems = [.init(name: "term", value: "\(a) \(t)"), .init(name: "entity", value: "song"),
                         .init(name: "country", value: "de"), .init(name: "limit", value: "15")]
-        guard let url = u.url, let (d, _) = try? await session.data(from: url), let hits = try? JSONDecoder().decode(Answer.self, from: d).results,
+        guard let url = u.url, let d = await load(url, limit: 2_000_000), let hits = try? JSONDecoder().decode(Answer.self, from: d).results,
               let small = best(hits, title: t, artist: a, album: album)?.artworkUrl100,
-              let image = URL(string: small.replacingOccurrences(of: "100x100bb", with: "600x600bb")), image.scheme == "https",
-              let (art, answer) = try? await session.data(from: image), (answer as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return art
+              let image = URL(string: small.replacingOccurrences(of: "100x100bb", with: "600x600bb")) else { return nil }
+        return await load(image, limit: 10_000_000)
     }
 
     /// Bei normalen YouTube-Videos steht der Künstler oft im Titel und im Künstlerfeld der Kanal

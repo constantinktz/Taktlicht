@@ -178,7 +178,8 @@ private struct Readout: View {
                 Text("BPM").font(.system(size: 11)).foregroundStyle(Tone.soft)
             }
             .fixedSize()
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(found ? "\(Int(s.bpm.rounded())) Schläge pro Minute" : "Noch kein Tempo erkannt")
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 4) { ForEach(0..<4, id: \.self) { beat($0, s, found) } }
