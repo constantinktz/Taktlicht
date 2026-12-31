@@ -50,7 +50,8 @@ hdiutil attach "$STAGE/fertig/$DMG" -quiet -nobrowse -readonly -mountpoint "$STA
 MOUNT="$STAGE/mount"
 APP="$MOUNT/Taktlicht.app"
 codesign --verify --deep --strict "$APP"
-lipo "$APP/Contents/MacOS/Taktlicht" -verify_arch arm64 x86_64 || fail "Im DMG fehlt eine Architektur."
+ARCHS=" $(lipo -archs "$APP/Contents/MacOS/Taktlicht") "
+[[ "$ARCHS" == *" arm64 "* && "$ARCHS" == *" x86_64 "* ]] || fail "Im DMG fehlt eine Architektur."
 [ "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "$VERSION" ] || fail "Im DMG steckt eine andere Version."
 hdiutil detach "$MOUNT" -quiet
 MOUNT=""
